@@ -1,7 +1,7 @@
 // @ts-check
 
 import { WebWorker } from '../WebWorker.js'
-import { Keychain } from './wormhole-crypto-esm/keychain.bundle.js'
+import { Keychain, plaintextSize } from './wormhole-crypto-esm/keychain.bundle.js'
 
 /* global self */
 
@@ -10,7 +10,7 @@ import { Keychain } from './wormhole-crypto-esm/keychain.bundle.js'
 /** @typedef {JsonWebKey | string} JSONWEBKEY_STRING */
 /** @typedef {{ cryptoKey: CryptoKey, jsonWebKey?: JSONWEBKEY_STRING | string, epoch: string, derived?: DERIVED_KEY }} KEY */
 /** @typedef {{ publicKey: KEY, privateKey: KEY }} KEY_PAIR */
-/** @typedef {{ text: string|ReadableStream|File, iv: Uint8Array<ArrayBuffer>, name: string, key: KEY_EPOCH, start?: number, length?: number, fileLength?:number }} ENCRYPTED */ // text: JSON.stringify({text: string, epoch: string})
+/** @typedef {{ text: string|ReadableStream|File, iv: Uint8Array<ArrayBuffer>, name: string, key: KEY_EPOCH, start?: number, length?: number, plaintextSize?:boolean, fileLength?:number }} ENCRYPTED */ // text: JSON.stringify({text: string, epoch: string})
 /** @typedef {{ text: string|ReadableStream, epoch: string, encrypted: { epoch: string|null, key: KEY_EPOCH|null }, key: KEY_EPOCH }} DECRYPTED */
 /** @typedef {{ error: true, message: string, epoch: string }} GENERATE_SYNC_KEY_ERROR */
 /** @typedef {{ error: true, message: string, epoch: string }} GENERATE_ASYNC_KEY_PAIR_ERROR */
@@ -628,6 +628,13 @@ export default class Crypto extends WebWorker() {
         // no cross reference in webworker
         // const keychain = new Keychain(await Crypto.#_cryptoKeyToUint8Array(key), encrypted.iv)
         const keychain = new Keychain(new Uint8Array(await crypto.subtle.digest('SHA-256', await crypto.subtle.exportKey('raw', key.cryptoKey))).slice(0, 16), encrypted.iv)
+        if (encrypted.plaintextSize) encrypted.length = Math.max(0, plaintextSize(encrypted.length) - encrypted.start)
+        if (encrypted.length === undefined || encrypted.length <= 0) return Promise.resolve({
+          error: true,
+          message: 'No more data available',
+          encrypted,
+          key
+        })
         const { ranges } = await keychain.decryptStreamRange(encrypted.start, encrypted.length, encrypted.fileLength)
         // replace type File with a ReadableStream ranges
         // @ts-ignore
@@ -722,12 +729,7 @@ export default class Crypto extends WebWorker() {
       let result
       if (encrypted.start !== undefined) {
         const { decrypt } = await keychain.decryptStreamRange(encrypted.start, encrypted.length, encrypted.fileLength)
-        // we can not pass File (encrypted.text) through the webworker message channel, thats why the stream gets truncated before sent to the webworker
-        /* const encryptedStreams = ranges.map(range => encrypted.text.stream({
-          start: range.offset,
-          end: range.offset + range.length - 1
-        })) */
-        result = await decrypt(encrypted.text)
+        result = decrypt(encrypted.text)
       } else {
         result = await keychain.decryptStream(encrypted.text)
       }
