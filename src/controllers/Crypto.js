@@ -138,11 +138,11 @@ export default class Crypto extends WebWorker() {
     this.generateKeyEventListener = event => {
       this.respond(event.detail?.resolve, event.detail?.name || 'crypto-generated-key', event.detail?.synchronous
         ? event.detail?.jsonWebKey
-          ? this.generateSyncJsonWebKey()
-          : this.generateSyncKey()
+          ? this.generateSyncJsonWebKey(event.detail?.algorithm)
+          : this.generateSyncKey(event.detail?.algorithm)
         : event.detail?.jsonWebKey
-          ? this.generateAsyncJsonWebKeyPair()
-          : this.generateAsyncKeyPair()
+          ? this.generateAsyncJsonWebKeyPair(event.detail?.algorithm)
+          : this.generateAsyncKeyPair(event.detail?.algorithm)
       )
     }
 
@@ -220,10 +220,11 @@ export default class Crypto extends WebWorker() {
    * get new synchronous JsonWebKey
    *
    * @async
+   * @param {any} [algorithm=undefined]
    * @returns {Promise<KEY & {jsonWebKey: JSONWEBKEY_STRING}|GENERATE_SYNC_KEY_ERROR|CRYPTOKEY_TO_JSON_WEB_KEY_ERROR>}
    */
-  async generateSyncJsonWebKey () {
-    const key = await this.generateSyncKey()
+  async generateSyncJsonWebKey (algorithm) {
+    const key = await this.generateSyncKey(algorithm)
     // @ts-ignore
     if (key.error) return key
     // @ts-ignore
@@ -238,12 +239,13 @@ export default class Crypto extends WebWorker() {
    * get new synchronous key
    *
    * @async
+   * @param {any} [algorithm=undefined]
    * @returns {Promise<KEY|GENERATE_SYNC_KEY_ERROR>}
    */
-  async generateSyncKey () {
+  async generateSyncKey (algorithm) {
     return this.isSafariMacIos()
-      ? Crypto.#_generateSyncKey(Crypto.#epochDateNow)
-      : this.webWorker(Crypto.#_generateSyncKey, Crypto.#epochDateNow)
+      ? Crypto.#_generateSyncKey(Crypto.#epochDateNow, algorithm)
+      : this.webWorker(Crypto.#_generateSyncKey, Crypto.#epochDateNow, algorithm)
   }
 
   /**
@@ -252,16 +254,20 @@ export default class Crypto extends WebWorker() {
    * @async
    * @static
    * @param {string} epoch
+   * @param {any} [algorithm=undefined]
    * @returns {Promise<KEY|GENERATE_SYNC_KEY_ERROR>}
    */
-  static async #_generateSyncKey (epoch) {
+  static async #_generateSyncKey (epoch, algorithm) {
     try {
       return {
+        // @ts-ignore
         cryptoKey: await self.crypto.subtle.generateKey(
-          {
-            name: 'AES-GCM',
-            length: 256
-          },
+          algorithm
+            ? algorithm
+            : {
+              name: 'AES-GCM',
+              length: 256
+            },
           true,
           ['encrypt', 'decrypt']
         ),
@@ -281,10 +287,11 @@ export default class Crypto extends WebWorker() {
    * get new asynchronous JsonWebKey pair
    *
    * @async
+   * @param {any} [algorithm=undefined]
    * @returns {Promise<KEY_PAIR|GENERATE_ASYNC_KEY_PAIR_ERROR|CRYPTOKEY_TO_JSON_WEB_KEY_ERROR>}
    */
-  async generateAsyncJsonWebKeyPair () {
-    const keys = await this.generateAsyncKeyPair()
+  async generateAsyncJsonWebKeyPair (algorithm) {
+    const keys = await this.generateAsyncKeyPair(algorithm)
     // @ts-ignore
     if (keys.error) return keys
     // @ts-ignore
@@ -303,12 +310,13 @@ export default class Crypto extends WebWorker() {
    * get new asynchronous key pair
    *
    * @async
+   * @param {any} [algorithm=undefined]
    * @returns {Promise<KEY_PAIR|GENERATE_ASYNC_KEY_PAIR_ERROR>}
    */
-  async generateAsyncKeyPair () {
+  async generateAsyncKeyPair (algorithm) {
     return this.isSafariMacIos()
-      ? Crypto.#_generateAsyncKeyPair(Crypto.#epochDateNow)
-      : this.webWorker(Crypto.#_generateAsyncKeyPair, Crypto.#epochDateNow)
+      ? Crypto.#_generateAsyncKeyPair(Crypto.#epochDateNow, algorithm)
+      : this.webWorker(Crypto.#_generateAsyncKeyPair, Crypto.#epochDateNow, algorithm)
   }
 
   /**
@@ -317,15 +325,18 @@ export default class Crypto extends WebWorker() {
    * @async
    * @static
    * @param {string} epoch
+   * @param {any} [algorithm=undefined]
    * @returns {Promise<KEY_PAIR|GENERATE_ASYNC_KEY_PAIR_ERROR>}
    */
-  static async #_generateAsyncKeyPair (epoch) {
+  static async #_generateAsyncKeyPair (epoch, algorithm) {
     try {
       const { publicKey, privateKey } = await self.crypto.subtle.generateKey(
-        {
-          name: 'ECDH',
-          namedCurve: 'P-256'
-        },
+        algorithm
+          ? algorithm
+          : {
+            name: 'ECDH',
+            namedCurve: 'P-384'
+          },
         true,
         ['deriveKey', 'deriveBits']
       )
@@ -824,7 +835,7 @@ export default class Crypto extends WebWorker() {
         algorithm.length = 256
       } else {
         // @ts-ignore
-        algorithm.namedCurve = jsonWebKey.crv || 'P-256'
+        algorithm.namedCurve = jsonWebKey.crv || 'P-384'
       }
     }
     // avoid duplicate usage error
