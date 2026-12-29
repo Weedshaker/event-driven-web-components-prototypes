@@ -83,19 +83,16 @@ export default class Storage extends WebWorker() {
       if (!key.trim()) return this.respond(event.detail?.resolve, undefined, { key: null, value: null, message: 'Key is missing!', error: true }) || false
       if (!value && event.detail?.value) value = event.detail.value
       if (value === undefined) return this.respond(event.detail?.resolve, undefined, { key, value: this.getListener(key, storage), message: 'Value is missing!', error: true }) || false
+      const queuePromiseAll = Promise.all(this.queue)
+      let queueResolve
+      const queuePromise = new Promise(resolve => (queueResolve = resolve))
+      this.queue.push(queuePromise)
       try {
-        const queuePromiseAll = Promise.all(this.queue)
-        let queueResolve
-        const queuePromise = new Promise(resolve => (queueResolve = resolve))
-        this.queue.push(queuePromise)
         await queuePromiseAll
         const oldValue = this.getListener(key, storage)
         this.oldStorage.set(key, structuredClone(oldValue))
         const newValue = await this.webWorker(Storage.deepMerge, oldValue, value, event.detail?.concat, event.detail?.maxLength, event.detail?.uniqueArray, event.detail?.uniqueMap, event.detail?.arrayFilter?.toString())
         const success = this.setListener(key, newValue, storage)
-        // @ts-ignore
-        queueResolve()
-        this.queue.splice(this.queue.indexOf(queuePromise), 1)
         this.respond(event.detail?.resolve, 'storage-data', {
           key,
           value: success
@@ -109,6 +106,11 @@ export default class Storage extends WebWorker() {
         })
       } catch (error) {
         return this.respond(event.detail?.resolve, undefined, { key, value: this.getListener(key, storage), message: `Error at mergeItem, most likely error at JSON.stringify: ${error}`, error: true }) || false
+      } finally {
+        // always release the queue, else one failed merge blocks every later merge
+        // @ts-ignore
+        queueResolve()
+        this.queue.splice(this.queue.indexOf(queuePromise), 1)
       }
       return true
     }
@@ -213,7 +215,12 @@ export default class Storage extends WebWorker() {
     * @return {Promise<void>}
     */
     this.deepMergeListener = async event => {
-      this.respond(event.detail.resolve, undefined, { value: await this.webWorker(Storage.deepMerge, event.detail.target, event.detail.source, event.detail.concat, event.detail.maxLength, event.detail.uniqueArray, event.detail.uniqueMap, event.detail.arrayFilter?.toString()) })
+      try {
+        this.respond(event.detail.resolve, undefined, { value: await this.webWorker(Storage.deepMerge, event.detail.target, event.detail.source, event.detail.concat, event.detail.maxLength, event.detail.uniqueArray, event.detail.uniqueMap, event.detail.arrayFilter?.toString()) })
+      } catch (error) {
+        // always answer, else the caller waits forever
+        this.respond(event.detail.resolve, undefined, { value: event.detail.target, message: `Error at deepMerge: ${error}`, error: true })
+      }
     }
   }
 

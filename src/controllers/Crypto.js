@@ -199,6 +199,21 @@ export default class Crypto extends WebWorker() {
     }
   }
 
+  /**
+   * Keep the contract of this class: errors come back as { error: true, message }, never as a rejected promise
+   * (WebWorker rejects when the worker throws or a postMessage clone fails)
+   *
+   * @param {function|string} func
+   * @param {any[]} args
+   * @return {Promise<any>}
+   */
+  webWorker (func, ...args) {
+    return super.webWorker(func, ...args).catch(error => ({
+      error: true,
+      message: `Error in crypto web worker: ${error?.message || error}`
+    }))
+  }
+
   connectedCallback () {
     this.addEventListener(this.getAttribute('crypto-generate-key') || 'crypto-generate-key', this.generateKeyEventListener)
     this.addEventListener(this.getAttribute('crypto-derive-key') || 'crypto-derive-key', this.deriveKeyEventListener)

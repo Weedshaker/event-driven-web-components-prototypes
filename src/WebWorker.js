@@ -54,9 +54,9 @@ export const WebWorker = (ChosenHTMLElement = HTMLElement) => class WebWorker ex
     func = func.replace(/(function\s)async\s(.*)/s, 'await async $1$2') // fix async function
     func = func.replace(/function\s#/, 'function ') // fix private functions
     func = func.replace(/function\sfunction\s/, 'function ') // ios 16 bug which made await async function function ...
-    let response = `${importString}\n onmessage=async (event)=>{
+    let response = `${importString}\n onmessage=async (event)=>{try{
       const result = ${func}(...event.data)
-      postMessage(result, {transfer: ${isModule ? 'getAllReadableStreams(result)' : '[]'}})}${isModule ? `;function ${WebWorker.getAllReadableStreams.toLocaleString().replace(/WebWorker\./g, '')}` : ''}`
+      postMessage(result, {transfer: ${isModule ? 'getAllReadableStreams(result)' : '[]'}})}catch(error){postMessage({webWorkerError:String(error?.message||error)})}}${isModule ? `;function ${WebWorker.getAllReadableStreams.toLocaleString().replace(/WebWorker\./g, '')}` : ''}`
     // bypass trusted type sinks
     if (document.querySelector('meta[http-equiv=Content-Security-Policy][content*=require-trusted-types-for]') && response.includes('eval')) response += ';if (typeof self.trustedTypes?.createPolicy === \'function\') self.trustedTypes.createPolicy(\'default\', {createScript: string => string})'
     let blob
@@ -93,11 +93,17 @@ export const WebWorker = (ChosenHTMLElement = HTMLElement) => class WebWorker ex
   static getWebWorkerPromise (worker, args, promise = null, isModule = false) {
     return new Promise((resolve, reject) => {
       const triggerWorker = () => {
-        worker.onmessage = (e) => resolve(e.data)
+        worker.onmessage = (e) => e.data?.webWorkerError ? reject(new Error(e.data.webWorkerError)) : resolve(e.data)
         worker.onerror = (e) => reject(e)
-        worker.postMessage(args, { transfer: isModule ? WebWorker.getAllReadableStreams(args) : [] }) // can only have one argument as message
+        worker.onmessageerror = (e) => reject(e)
+        try {
+          worker.postMessage(args, { transfer: isModule ? WebWorker.getAllReadableStreams(args) : [] }) // can only have one argument as message
+        } catch (error) {
+          reject(error)
+        }
       }
-      promise ? promise.finally(() => triggerWorker()) : triggerWorker()
+      // then(fn, fn) instead of finally: a rejected previous call must not leave an unhandled rejection
+      promise ? promise.then(triggerWorker, triggerWorker) : triggerWorker()
     })
   }
 
