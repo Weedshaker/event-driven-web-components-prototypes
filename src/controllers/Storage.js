@@ -56,7 +56,7 @@ export default class Storage extends WebWorker() {
       if (!value && event.detail?.value) value = event.detail.value
       if (value === undefined) return this.respond(event.detail?.resolve, undefined, { key, value: this.getListener(key, storage), message: 'Value is missing!', error: true }) || false
       try {
-        this.oldStorage.set(key, structuredClone(this.getListener(key, storage)))
+        this.oldStorage.set(key, this.getListener(key, storage)) // getListener parses fresh, a clone is a second copy
         this.getStorage(storage).setItem(key, JSON.stringify(value))
         this.respond(event.detail?.resolve, 'storage-data', { key, value, command: 'set', message: 'Success!', error: false })
       } catch (error) {
